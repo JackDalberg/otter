@@ -1,0 +1,462 @@
+// Lazy string class since calculations are done on codepoints
+export class OtterStr {
+    _str;
+    _codepoints;
+
+    constructor(any_str) {
+        if (any_str instanceof OtterStr) {
+            this._str = any_str.str;
+            this._codepoints = any_str.codepoints;
+        } else if (any_str instanceof String) {
+            this._str = any_str.toString;
+        } else if (typeof any_str === "string") {
+            this._str = any_str;
+        } else if (any_str instanceof Array) {
+            this._codepoints = any_str;
+        } else if (any_str === undefined) {
+            this._str = "";
+        } else {
+            throw new Error("unknown type passed to OtterStr()", {cause: "type="+ typeof any_str});
+        }
+    }
+
+    str() {
+        if (this._str === undefined) {
+            this._str = this._codepoints.join('');
+        }
+        return this._str;
+    }
+    
+    codepoints() {
+        if (this._codepoints === undefined) {
+            this._codepoints = [...this._str];
+        }
+        return this._codepoints;
+    }
+
+    length() {
+        return this.codepoints().length;
+    }
+}
+
+export class OtterTransform {
+    position = 0;
+    delete = 0;
+    insert;
+    version = 0;
+    
+    constructor(position, _delete, insert, version) {
+        this.position = position;
+        this.delete = _delete;
+        this.insert = new OtterStr(insert);
+        this.version = version
+    }
+    
+    _length;
+    length() {
+        return this.insert.length()
+    }
+}
+
+class OtterAction {
+    send;
+    apply;
+    error;
+    constructor() {
+    }
+}
+
+export class OtterDocumentManager {
+    id;
+    STATE = Object.freeze({
+        READY: 1,
+        BUFFERING: 2,
+        SENDING: 3,
+    });
+    cur_state = this.STATE.READY;
+
+    client_version = 0;
+    true_version = 0;
+
+    unapplied = [];
+    unsent = [];
+    cur_transform;
+
+    constructor(id, version) {
+        this.id = id;
+        this.true_version = version;
+        this.client_version = version;
+    }
+
+    // Return validated transforms as a new array of []OtterTransform
+    validateTransforms(transforms) {
+        let valid_transforms = [];
+        for (const transform of transforms) {
+            let valid = new OtterTransform();
+
+            if (typeof transform.position !== "number") {
+                valid.position = parseInt(transform.position);
+            } else {
+                valid.position = transform.position;
+            }
+
+            if (typeof transform.delete !== "number") {
+                valid.delete = parseInt(transform.delete);
+            } else {
+                valid.delete = transform.delete;
+            }
+
+            if (typeof transform.version !== "number") {
+                valid.version = parseInt(transform.version);
+            } else {
+                valid.version = transform.version;
+            }
+            
+            valid.insert = new OtterStr(transform.insert);
+            valid_transforms.push(valid);
+        }
+        return valid_transforms;
+    }
+
+    mergeTransforms(first, second) {
+        if (first === null) {
+            return [second, true];
+        }
+        if ( !(first instanceof OtterTransform) || !(second instanceof OtterTransform)) {
+            return [second, false];
+        }
+
+        let combined = new OtterTransform();
+        if (first.position + first.length() == second.position) {
+            combined.position = first.position;
+            combined.delete = first.delete + second.delete;
+            combined.insert = new OtterStr(first.insert.str() + second.insert.str());
+        } else if (first.position == second.position) {
+            combined.position = first.position
+            let excess = Math.max(0, second.delete - first.length());
+            let overlap = second.delete - excess;
+
+            combined.delete = first.delete + excess;
+            combined.insert = new OtterStr(second.insert.codepoints()
+                .concat(first.codepoints().slice(overlap))
+            );
+        } else if ((first.position < second.position) && (second.position < first.position + first.length())) {
+            // 0 < offset < first.length()
+            let offset = second.position - first.position;
+            combined.position = first.position;
+            combined.delete = first.delete + Math.max(0, second.delete - first.length());
+            combined.insert = new OtterStr(first.codepoints().slice(0, offset)
+                .concat(second.codepoints(),
+                    first.codepoints().slice(offset + Math.min(second.delete, first.length() - offset))
+                )
+            );
+        } else {
+            return [second, false];
+        }
+        return [combined, true];
+    }
+
+    rectifyTransforms(unapplied, unsent) {
+        const swapped = unapplied.position > unsent.position;
+        let [earlier, later] = [unapplied, unsent];
+        if (swapped) {
+            earlier = unsent;
+            later = unapplied;
+        }
+
+        if (earlier.delete == 0) {
+            later.position += earlier.length();
+        } else if (earlier.delete + earlier.position <= later.position) {
+            later.position += earlier.length() - earlier.delete;
+        } else {
+            const offset = later.position - earlier.position;
+            const excess = Math.max(0, earlier.delete - offset);
+
+            if (excess > later.delete) {
+                earlier.delete += later.length() - later.delete;
+                earlier.insert = new OtterStr(earlier.insert.codepoints().concat(later.insert.codepoints()));
+            } else {
+                earlier.delete = offset;
+            }
+            later.delete = Math.max(0, later.delete - excess)
+            later.position = earlier.pos + earlier.length();
+        }
+
+        if (swapped) {
+            return [later, earlier];
+        }
+        return [earlier, later];
+    }
+
+    resolveState() {
+        let action = new OtterAction();
+        if ((this.cur_state == this.STATE.BUFFERING) &&
+            (this.client_version + this.unapplied.length >= this.true_version - 1)) {
+
+            this.client_version += this.unapplied.length + 1;
+            let colliding = [this.cur_transform].concat(this.unsent);
+            let unapplied = this.unapplied;
+            this.unapplied = [];
+
+            let fixed_unapplied = [];
+            let fixed_colliding = [];
+            for (u of unapplied) {
+                for (c of colliding) {
+                    let [fixed_un, fixed_col] = this.rectifyTransforms(u, c);
+                    fixed_unapplied.push(fixed_un);
+                    fixed_colliding.push(fixed_col);
+                }
+            }
+
+            this.cur_transform = null;
+
+            while (this.unsent.length > 0) {
+                let ok = false;
+                [this.cur_transform, ok] = this.mergeTransforms(this.cur_transform, this.unsent[0]);
+                if (!ok) {
+                    break;
+                }
+                this.unsent.shift();
+            }
+
+            action.apply = unapplied;
+            if (this.cur_transform !== null) {
+                this.cur_transform.version = this.client_version + 1;
+                this.cur_state = this.STATE.SENDING;
+                action.send = this.cur_transform;
+            } else {
+                this.cur_state = this.STATE.READY;
+            }
+        }
+        return action;
+    }
+
+    correct(version) {
+        if (this.cur_state === this.STATE.SENDING) {
+            this.true_version = version;
+            this.cur_state = this.STATE.BUFFERING;
+            return this.resolveState();
+        }
+        let action = new OtterAction();
+        action.error = "recieved 'correct' action unexpectedly";
+        return action;
+    }
+
+    submit(transform) {
+        let action = new OtterAction();
+        if (this.cur_state === this.STATE.READY) {
+            this.cur_state = this.STATE.SENDING;
+            transform.version = this.client_version + 1;
+            this.cur_transform = transform;
+            action.send = transform;
+        }
+        this.unsent = this.unsent.concat(transform);
+        return action;
+    }
+
+    receive(transforms) {
+        let action = new OtterAction();
+        const expected_version = this.client_version + this.unapplied.length + 1;
+        if ((transforms.length > 0) && (transforms[0].version !== expected_version)) {
+            action.error = "Received wrong transform version. got=" + transforms[0].version + ", want=" + expected_version;
+            return action;
+        }
+
+        switch (this.cur_state) {
+        case this.STATE.READY:
+            this.client_version += transforms.length;
+            action.apply = transforms;
+        case this.STATE.BUFFERING:
+            this.unapplied = this.unapplied.concat(transforms);
+            action = this.resolveState;
+        case this.STATE.SENDING:
+            this.unapplied = this.unapplied.concat(transforms);
+        }
+        return action
+    }
+}
+
+export class OtterBaseClient {
+    EVENT_TYPE = Object.freeze( {
+        CONNECT: "connect",
+        DISCONNECT: "disconnect",
+        ERROR: "error",
+        MESSAGE: "message",
+        SUBSCRIBE: "subscribe",
+        UNSUBSCRIBE: "unsubscribe",
+    });
+    // Message event types
+    MSG_TYPE = Object.freeze({
+        SUBSCRIBE: "subscribe",
+        UNSUBSCRIBE: "unsubscribe",
+        TRANSFORMS: "transforms",
+        CORRECTION: "correction",
+    });
+
+    websocket = null;
+    document_manager = null;
+
+    event_handlers = {};
+    one_time_event_handlers = {};
+
+    constructor() {}
+    
+    handle(event_name, callback) {
+        if (typeof callback !== "function") {
+            throw new Error("callback must be a function passed to OtterBaseClient.handle()", {cause: "type="+ typeof callback});
+        }
+        if (this.event_handlers[event_name] === undefined) {
+            this.event_handlers[event_name] = [];
+        }
+        this.event_handlers[event_name].push((...args) => {callback(...args)})
+    }
+    
+    handleOnce(event_name, callback) {
+        if (typeof callback !== "function") {
+            throw new Error("callback must be a function passed to OtterBaseClient.handleOnce()", {cause: "type="+ typeof callback});
+        }
+        if (this.one_time_event_handlers[event_name] === undefined) {
+            this.one_time_event_handlers[event_name] = [];
+        }
+        this.one_time_event_handlers[event_name].push((...args) => {callback(...args)});
+    }
+    
+    clearHandlers(event_name) {
+        this.event_handlers[event_name] = [];
+        this.one_time_event_handlers[event_name] = [];
+    }
+    
+    dispatchEvent(event_name, ...args) {
+        console.log("dispatching event: ", event_name, "\nwith args:", JSON.stringify(args))
+        var handlers = this.event_handlers[event_name];
+        if (handlers !== undefined && handlers instanceof Array) {
+            for (const handler of handlers) {
+                handler(args);
+            }
+        } else {
+            console.log("does not respond to event type: '"+String(event_name)+"'")
+        }
+
+        var one_time_handlers = this.one_time_event_handlers[event_name];
+        if (one_time_handlers !== undefined && handlers instanceof Array) {
+            for (const handler of one_time_handlers) {
+                handler(args);
+            }
+            // Make sure to clear the one_time_handlers after being triggered
+            this.one_time_event_handlers[event_name] = [];
+        }
+    }
+    
+    applyTransform(content, transform) {
+        if ( !(content instanceof OtterStr)) {
+            content = new OtterStr(content);
+        }
+        if ( !(transform instanceof OtterTransform)) {
+            transform = new OtterTransform(transform);
+        }
+        if (transform.position + transform.delete > content.length()) {
+            throw new Error("transform out of range", {cause: String(transform) + "> content.length=" + String(content.length())});
+        }
+        const first = content.codepoints().slice(0, transform.position);
+        const last = content.codepoints().slice(transform.position + transform.delete);
+        return new OtterStr(first.concat(transform.insert.codepoints(), last));
+    }
+
+    connect(address, websocket) {
+        if (websocket !== undefined) {
+            this.websocket = websocket;
+        } else {
+            this.websocket = new WebSocket(address);
+        }
+        this.registerWebsocketCallbacks();
+    }
+
+    registerWebsocketCallbacks() {
+        this.websocket.addEventListener("open", (...args) => {
+            this.dispatchEvent(this.EVENT_TYPE.CONNECT, args);
+        });
+        this.websocket.addEventListener("close", () => {
+            this.dispatchEvent(this.EVENT_TYPE.DISCONNECT);
+        });
+        this.websocket.addEventListener("error", (...args) => {
+            this.dispatchEvent(this.EVENT_TYPE.ERROR, {error: {type: "Websocket Error", message: args}});
+        });
+        this.websocket.addEventListener("message", (message) => {
+            console.log(message)
+            let parsed = JSON.parse(message.data)
+            this.processMessage(parsed)
+
+        });
+    }
+
+    // message should have two fields: .type and .body
+    processMessage(message) {
+        if (typeof message.type !== "string") {
+            console.log(JSON.stringify(message));
+            return "error processMessage() sent message without message.type";
+        }
+
+        if (typeof message.body !== "object") {
+            console.log(JSON.stringify(message));
+            return "error processMessage() sent message without message.body";
+        }
+
+        let body = message.body;
+        let action, action_err;
+        switch (message.type) {
+        case this.MSG_TYPE.SUBSCRIBE:
+            this.document_manager = new OtterDocumentManager(
+                1,
+                body.document.version,
+            );
+            this.dispatchEvent(this.EVENT_TYPE.SUBSCRIBE, [body]);
+            break
+
+        case this.MSG_TYPE.UNSUBSCRIBE:
+            this.document = null;
+            this.dispatchEvent(this.EVENT_TYPE.UNSUBSCRIBE, [body]);
+            break
+
+        case this.MSG_TYPE.TRANSFORMS:
+            let transforms = body.transforms;
+            let validated = model.validateTransforms(transforms);
+            action_obj = this.document.receive(validated);
+            action_err = this.document.doAction(action_obj);
+            if (action_err !== undefined) {
+                console.log("correction message error: ", err);
+            }
+            break;
+
+        case this.MSG_TYPE.CORRECTION:
+            action = this.document.correct(body.correction.version);
+            action_err = this.doAction(action);
+            if (action_err !== undefined) {
+                console.log("correction message error: ", err);
+            }
+            break;
+        }
+    }
+
+    doAction(action) {
+        if (!(action instanceof OtterAction)) {
+            return "error doAction() received an unexpected action" + JSON.stringify(action);
+        }
+
+        if (action.error !== undefined) {
+            return action.error;
+        }
+
+        if (action.apply !== undefined) {
+            this.dispatchEvent(this.EVENT_TYPE.TRANSFORMS, {transforms: action.apply});
+        }
+
+        if (action.send !== undefined) {
+            this.websocket.send(JSON.stringify({
+                type: this.EVENT_TYPE.TRANSFORMS,
+                body: {
+                    "transforms": action.send
+                }
+            }));
+        }
+    }
+}
