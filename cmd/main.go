@@ -7,6 +7,9 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"otter/broker"
+	"otter/operation"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -39,8 +42,12 @@ func run(stdin io.Reader, stdout, stderr io.Writer, args []string) (code int) {
 	return 64
 }
 
+var globalBroker *broker.Broker
+
 func startCmd(stdout, stderr io.Writer) (code int) {
 	fmt.Fprint(stdout, "otter starting up... but not really yet\n")
+
+	globalBroker = broker.New()
 
 	mux := http.DefaultServeMux
 	mux.HandleFunc("/{roomId}/ws", upgradeHandler)
@@ -63,23 +70,52 @@ func upgradeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	globalBroker.AddClient(ws)
+	go func() {
+		time.Sleep(2 * time.Second)
+		ws.WriteJSON(struct {
+			Type string `json:"type"`
+			Body any    `json:"body"`
+		}{
+			Type: "transforms",
+			Body: struct {
+				Transforms []operation.Transform `json:"transforms"`
+			}{
+				Transforms: []operation.Transform{
+					{Insert: "from server "},
+				},
+			},
+		})
+	}()
 	for {
-		type req struct {
+		var req struct {
 			Type string          `json:"type"`
 			Body json.RawMessage `json:"body"`
 		}
-		msgType, msg, err := ws.ReadMessage()
+		err := ws.ReadJSON(&req)
 		if err != nil {
 			log.Println(err)
 			return
 		}
+		log.Println(req)
 
-		log.Println(string(msg))
+		switch req.Type {
+		case "transform":
+			_ = req.Body
+			globalBroker.TransformIn <- broker.TransformRequest{
+				Sender: &broker.WebsocketClient{Conn: ws},
+				Transform: operation.Transform{
+					Position: 0,
+					Delete:   0,
+					Insert:   "From broker ",
+					Version:  1,
+				},
+			}
 
-		err = ws.WriteMessage(msgType, msg)
-		if err != nil {
-			log.Println(err)
-			return
+		case "subscribe":
+
+		case "unsubscribe":
+
 		}
 	}
 }

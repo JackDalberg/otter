@@ -33,7 +33,7 @@ export class OtterTextareaClient {
             this.textarea_disabled = true;
         });
 
-        this.base_client.handle("transform", (body) => {
+        this.base_client.handle("transforms", (body) => {
             let transforms = body.transforms;
             for (const transform of transforms) {
                 this.applyTransform(transform)

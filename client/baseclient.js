@@ -88,7 +88,7 @@ export class OtterDocumentManager {
         this.client_version = version;
     }
 
-    // Return validated transforms as a new array of []OtterTransform
+    // Return validated transforms as a new array of []OtterTransform.
     validateTransforms(transforms) {
         let valid_transforms = [];
         for (const transform of transforms) {
@@ -155,7 +155,8 @@ export class OtterDocumentManager {
         }
         return [combined, true];
     }
-
+    // Rectifies unsent client transform to reflect the existence of the unapplied
+    // server transform.
     rectifyTransforms(unapplied, unsent) {
         const swapped = unapplied.position > unsent.position;
         let [earlier, later] = [unapplied, unsent];
@@ -206,6 +207,8 @@ export class OtterDocumentManager {
                     fixed_unapplied.push(fixed_un);
                     fixed_colliding.push(fixed_col);
                 }
+                colliding = fixed_colliding;
+                fixed_colliding = [];
             }
 
             this.cur_transform = null;
@@ -219,7 +222,7 @@ export class OtterDocumentManager {
                 this.unsent.shift();
             }
 
-            action.apply = unapplied;
+            action.apply = fixed_unapplied;
             if (this.cur_transform !== null) {
                 this.cur_transform.version = this.client_version + 1;
                 this.cur_state = this.STATE.SENDING;
@@ -299,7 +302,9 @@ export class OtterBaseClient {
     event_handlers = {};
     one_time_event_handlers = {};
 
-    constructor() {}
+    constructor() {
+        this.document_manager = new OtterDocumentManager(1, 0);
+    }
     
     handle(event_name, callback) {
         if (typeof callback !== "function") {
@@ -308,7 +313,7 @@ export class OtterBaseClient {
         if (this.event_handlers[event_name] === undefined) {
             this.event_handlers[event_name] = [];
         }
-        this.event_handlers[event_name].push((...args) => {callback(...args)})
+        this.event_handlers[event_name].push((args) => {callback(args)})
     }
     
     handleOnce(event_name, callback) {
@@ -318,7 +323,7 @@ export class OtterBaseClient {
         if (this.one_time_event_handlers[event_name] === undefined) {
             this.one_time_event_handlers[event_name] = [];
         }
-        this.one_time_event_handlers[event_name].push((...args) => {callback(...args)});
+        this.one_time_event_handlers[event_name].push((args) => {callback(args)});
     }
     
     clearHandlers(event_name) {
@@ -326,7 +331,7 @@ export class OtterBaseClient {
         this.one_time_event_handlers[event_name] = [];
     }
     
-    dispatchEvent(event_name, ...args) {
+    dispatchEvent(event_name, args) {
         console.log("dispatching event: ", event_name, "\nwith args:", JSON.stringify(args))
         var handlers = this.event_handlers[event_name];
         if (handlers !== undefined && handlers instanceof Array) {
@@ -372,13 +377,13 @@ export class OtterBaseClient {
     }
 
     registerWebsocketCallbacks() {
-        this.websocket.addEventListener("open", (...args) => {
+        this.websocket.addEventListener("open", (args) => {
             this.dispatchEvent(this.EVENT_TYPE.CONNECT, args);
         });
         this.websocket.addEventListener("close", () => {
             this.dispatchEvent(this.EVENT_TYPE.DISCONNECT);
         });
-        this.websocket.addEventListener("error", (...args) => {
+        this.websocket.addEventListener("error", (args) => {
             this.dispatchEvent(this.EVENT_TYPE.ERROR, {error: {type: "Websocket Error", message: args}});
         });
         this.websocket.addEventListener("message", (message) => {
@@ -419,11 +424,11 @@ export class OtterBaseClient {
 
         case this.MSG_TYPE.TRANSFORMS:
             let transforms = body.transforms;
-            let validated = model.validateTransforms(transforms);
-            action_obj = this.document.receive(validated);
-            action_err = this.document.doAction(action_obj);
+            let validated = this.document_manager.validateTransforms(transforms);
+            action = this.document_manager.receive(validated);
+            action_err = this.doAction(action);
             if (action_err !== undefined) {
-                console.log("correction message error: ", err);
+                console.log("transforms message error: ", action_err);
             }
             break;
 
@@ -450,11 +455,17 @@ export class OtterBaseClient {
             this.dispatchEvent(this.EVENT_TYPE.TRANSFORMS, {transforms: action.apply});
         }
 
+        // Maybe need to make a way to turn .apply/.send into json
         if (action.send !== undefined) {
             this.websocket.send(JSON.stringify({
-                type: this.EVENT_TYPE.TRANSFORMS,
+                type: "transform",
                 body: {
-                    "transforms": action.send
+                    "transform": {
+                        version: action.send.version,
+                        delete: action.send.delete,
+                        insert: action.send.insert.str(),
+                        position: action.send.position,
+                    },
                 }
             }));
         }

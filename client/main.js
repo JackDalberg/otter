@@ -5,26 +5,26 @@ window.addEventListener("load", () => {
     let otac = new OtterTextareaClient("editor");
     otac.connect("ws://" + window.location.host + window.location.pathname + "room/ws");
     setTimeout(() => {
-        console.log("activate transform!!");
         let helloTransform = new OtterTransform(0, 0, "hello ");
-        otac.applyTransform(helloTransform);
+        otac.base_client.dispatchEvent(otac.base_client.MSG_TYPE.TRANSFORMS,
+             {"transforms": [helloTransform]});
     }, 2000);
 
     setTimeout(() => {
-        console.log("activate transform 2!!");
         let worldTransform = new OtterTransform(6, 0, "world ");
-        otac.applyTransform(worldTransform);
+        otac.base_client.dispatchEvent(otac.base_client.MSG_TYPE.TRANSFORMS,
+             {"transforms": [worldTransform]});
     }, 2250);
 
     setTimeout(() => {
-        console.log("activate transform 3!!");
         let worldTransform = new OtterTransform(0, 5, "goodbye");
-        otac.applyTransform(worldTransform);
+        otac.base_client.dispatchEvent(otac.base_client.MSG_TYPE.TRANSFORMS,
+             {"transforms": [worldTransform]});
     }, 2500);
 
     setTimeout(() => {
-        console.log("activate transform 4!!");
         let worldTransform = new OtterTransform(8, 0, "cruel ");
-        otac.applyTransform(worldTransform);
+        otac.base_client.dispatchEvent(otac.base_client.MSG_TYPE.TRANSFORMS,
+             {"transforms": [worldTransform]});
     }, 2750);
 });
