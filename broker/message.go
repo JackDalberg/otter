@@ -15,13 +15,10 @@ const (
 	Subscribe   MessageType = "subscribe"
 	Unsubscribe MessageType = "unsubscribe"
 	Transforms  MessageType = "transforms"
+	Correction  MessageType = "correction"
 )
 
-// type Client struct {
-// 	Conn *websocket.Conn
-// }
-
-type TransformRequest struct {
+type TransformsRequest struct {
 	Sender    Client
 	Transform operation.Transform
 }
@@ -36,11 +33,12 @@ type SubscribeRequest struct {
 }
 
 type SubscribeResponse struct {
-	Receiver Client
+	Sender   Client
 	Document []rune
+	Version  int
 }
 
 type CorrectionResponse struct {
-	Receiver Client
-	Version  int
+	Sender  Client
+	Version int
 }

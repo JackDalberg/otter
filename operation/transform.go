@@ -8,12 +8,12 @@ var (
 
 type Transform struct {
 	// Starting rune index
-	Position int
+	Position int `json:"position"`
 	// Number of runes to delete
-	Delete int
-	Insert string
+	Delete int    `json:"delete"`
+	Insert string `json:"insert"`
 	// Version is metadata used by the auditor
-	Version int
+	Version int `json:"version"`
 }
 
 // This is only called once we have verified that the Transform is intended for

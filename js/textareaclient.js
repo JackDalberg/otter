@@ -22,8 +22,8 @@ export class OtterTextareaClient {
         });
 
         this.base_client.handle("subscribe", (body) => {
-            this.server_content = new OtterStr(body.document.content);
-            this.textarea.value = body.document.content;
+            this.server_content = new OtterStr(body.document);
+            this.textarea.value = body.document;
 
             this.ready = true;
             this.textarea_disabled = false;

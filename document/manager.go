@@ -11,7 +11,7 @@ type Manager struct {
 	content []rune
 	buffer  *operation.Buffer
 
-	TransformIn   <-chan broker.TransformRequest
+	TransformIn   <-chan broker.TransformsRequest
 	TransformsOut chan<- broker.TransformsResponse
 	SubscribeIn   <-chan broker.SubscribeRequest
 	SubscribeOut  chan<- broker.SubscribeResponse
@@ -45,23 +45,29 @@ func (m *Manager) Run() {
 RunLoop:
 	for {
 		select {
-		case treq, ok := <-m.TransformIn:
+		case subreq, ok := <-m.SubscribeIn:
+			_ = m.handleSubscriber(subreq)
 			if !ok {
-				log.Println("document.manager transform channel closed, shutting down")
+				_ = err
 				break RunLoop
 			}
-			err := m.handleTransform(treq)
-			if err != nil {
-				log.Println("document.manager error handling transform request:", err)
-				break RunLoop
-			}
+			// case treq, ok := <-m.TransformIn:
+			// 	if !ok {
+			// 		log.Println("document.manager transform channel closed, shutting down")
+			// 		break RunLoop
+			// 	}
+			// 	err := m.handleTransform(treq)
+			// 	if err != nil {
+			// 		log.Println("document.manager error handling transform request:", err)
+			// 		break RunLoop
+			// 	}
 
-		case <-applyTimer.C:
-			_, err = m.buffer.ApplyBuffered(m.content)
-			if err != nil {
-				log.Println("document.manager error applying buffered transforms: ", err)
-				break RunLoop
-			}
+			// case <-applyTimer.C:
+			// 	_, err = m.buffer.ApplyBuffered(m.content)
+			// 	if err != nil {
+			// 		log.Println("document.manager error applying buffered transforms: ", err)
+			// 		break RunLoop
+			// 	}
 
 			// case <-tryShutdownTimer.C:
 			// 	if len(m.clients) == 0 {
@@ -82,7 +88,7 @@ RunLoop:
 // 	return nil
 // }
 
-func (m *Manager) handleTransform(req broker.TransformRequest) error {
+func (m *Manager) handleTransform(req broker.TransformsRequest) error {
 	sending, err := m.buffer.PushTransform(req.Transform)
 	if err != nil {
 		return err
@@ -109,5 +115,19 @@ func (m *Manager) handleTransform(req broker.TransformRequest) error {
 	// 		}
 	// 	}()
 	// }
+	return nil
+}
+
+func (m *Manager) handleSubscriber(req broker.SubscribeRequest) error {
+	select {
+	case m.SubscribeOut <- broker.SubscribeResponse{
+		Sender:   req.Sender,
+		Document: []rune("document from the server that is entirely generated from the server"),
+		Version:  1,
+	}:
+		log.Println("handled subscriber")
+	default:
+		log.Println("failed to handle subscriber")
+	}
 	return nil
 }

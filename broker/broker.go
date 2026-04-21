@@ -14,7 +14,7 @@ type Broker struct {
 	clients []Client
 
 	// One transform at a time from clients
-	TransformIn chan TransformRequest
+	TransformIn chan TransformsRequest
 	// Many transforms at a time to clients
 	TransformsOut chan TransformsResponse
 
@@ -48,7 +48,7 @@ func (w *WebsocketClient) Is(other Client) bool {
 
 func New() *Broker {
 	return &Broker{
-		TransformIn:   make(chan TransformRequest, 1),
+		TransformIn:   make(chan TransformsRequest, 1),
 		TransformsOut: make(chan TransformsResponse, 1),
 
 		SubscribeIn:  make(chan SubscribeRequest, 1),
@@ -115,11 +115,19 @@ func (b *Broker) sendTransforms(tresp TransformsResponse) error {
 	}
 }
 
+type subResponse struct {
+	Document string `json:"document"`
+	Version  int    `json:"version"`
+}
+
 func (b *Broker) sendSubscription(resp SubscribeResponse) error {
-	resp.Receiver.WriteJSON(
-		Message[string]{
-			Type: "subscribe",
-			Body: "",
+	resp.Sender.WriteJSON(
+		Message[subResponse]{
+			Type: Subscribe,
+			Body: subResponse{
+				Document: string(resp.Document),
+				Version:  resp.Version,
+			},
 		},
 	)
 	return nil

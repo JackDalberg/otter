@@ -8,8 +8,8 @@ import (
 	"net/http"
 	"os"
 	"otter/broker"
+	"otter/document"
 	"otter/operation"
-	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -43,15 +43,19 @@ func run(stdin io.Reader, stdout, stderr io.Writer, args []string) (code int) {
 }
 
 var globalBroker *broker.Broker
+var globalManager *document.Manager
 
 func startCmd(stdout, stderr io.Writer) (code int) {
 	fmt.Fprint(stdout, "otter starting up... but not really yet\n")
 
 	globalBroker = broker.New()
+	go globalBroker.Run()
+	globalManager = document.NewManager([]rune(""), *globalBroker)
+	go globalManager.Run()
 
 	mux := http.DefaultServeMux
 	mux.HandleFunc("/{roomId}/ws", upgradeHandler)
-	mux.Handle("/", http.FileServer(http.Dir("./client")))
+	mux.Handle("/", http.FileServer(http.Dir("./js")))
 	http.ListenAndServe("localhost:8090", mux)
 
 	return 0
@@ -60,6 +64,11 @@ func startCmd(stdout, stderr io.Writer) (code int) {
 var upgrader = &websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
+}
+
+type message struct {
+	Type string          `json:"type"`
+	Body json.RawMessage `json:"body"`
 }
 
 func upgradeHandler(w http.ResponseWriter, r *http.Request) {
@@ -71,48 +80,47 @@ func upgradeHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	globalBroker.AddClient(ws)
-	go func() {
-		time.Sleep(2 * time.Second)
-		ws.WriteJSON(struct {
-			Type string `json:"type"`
-			Body any    `json:"body"`
-		}{
-			Type: "transforms",
-			Body: struct {
-				Transforms []operation.Transform `json:"transforms"`
-			}{
-				Transforms: []operation.Transform{
-					{Insert: "from server "},
-				},
-			},
-		})
-	}()
+	// go func() {
+	// 	time.Sleep(2 * time.Second)
+	// 	ws.WriteJSON(struct {
+	// 		Type string `json:"type"`
+	// 		Body any    `json:"body"`
+	// 	}{
+	// 		Type: "transforms",
+	// 		Body: struct {
+	// 			Transforms []operation.Transform `json:"transforms"`
+	// 		}{
+	// 			Transforms: []operation.Transform{
+	// 				{Insert: "from server ", Version: 2},
+	// 			},
+	// 		},
+	// 	})
+	// }()
 	for {
-		var req struct {
-			Type string          `json:"type"`
-			Body json.RawMessage `json:"body"`
-		}
-		err := ws.ReadJSON(&req)
+		var msg message
+		err := ws.ReadJSON(&msg)
 		if err != nil {
 			log.Println(err)
 			return
 		}
-		log.Println(req)
+		log.Printf("%#v\n", msg)
 
-		switch req.Type {
+		switch msg.Type {
 		case "transform":
-			_ = req.Body
-			globalBroker.TransformIn <- broker.TransformRequest{
+			globalBroker.TransformIn <- broker.TransformsRequest{
 				Sender: &broker.WebsocketClient{Conn: ws},
 				Transform: operation.Transform{
 					Position: 0,
 					Delete:   0,
 					Insert:   "From broker ",
-					Version:  1,
+					Version:  2,
 				},
 			}
 
 		case "subscribe":
+			globalBroker.SubscribeIn <- broker.SubscribeRequest{
+				Sender: &broker.WebsocketClient{Conn: ws},
+			}
 
 		case "unsubscribe":
 

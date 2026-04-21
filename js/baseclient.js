@@ -52,7 +52,6 @@ export class OtterTransform {
         this.version = version
     }
     
-    _length;
     length() {
         return this.insert.length()
     }
@@ -67,7 +66,6 @@ class OtterAction {
 }
 
 export class OtterDocumentManager {
-    id;
     STATE = Object.freeze({
         READY: 1,
         BUFFERING: 2,
@@ -82,10 +80,11 @@ export class OtterDocumentManager {
     unsent = [];
     cur_transform;
 
-    constructor(id, version) {
-        this.id = id;
-        this.true_version = version;
-        this.client_version = version;
+    constructor(version) {
+        if (version !== undefined) {
+            this.true_version = version;
+            this.client_version = version;
+        }
     }
 
     // Return validated transforms as a new array of []OtterTransform.
@@ -118,7 +117,8 @@ export class OtterDocumentManager {
         return valid_transforms;
     }
 
-    mergeTransforms(first, second) {
+    // Tries to merge two transforms. Returns (combined_transform, ok)
+    combineTransforms(first, second) {
         if (first === null) {
             return [second, true];
         }
@@ -155,6 +155,7 @@ export class OtterDocumentManager {
         }
         return [combined, true];
     }
+
     // Rectifies unsent client transform to reflect the existence of the unapplied
     // server transform.
     rectifyTransforms(unapplied, unsent) {
@@ -189,6 +190,7 @@ export class OtterDocumentManager {
         return [earlier, later];
     }
 
+    // Set true_version to whatever was received from server then call this to resolve document state
     resolveState() {
         let action = new OtterAction();
         if ((this.cur_state == this.STATE.BUFFERING) &&
@@ -215,7 +217,7 @@ export class OtterDocumentManager {
 
             while (this.unsent.length > 0) {
                 let ok = false;
-                [this.cur_transform, ok] = this.mergeTransforms(this.cur_transform, this.unsent[0]);
+                [this.cur_transform, ok] = this.combineTransforms(this.cur_transform, this.unsent[0]);
                 if (!ok) {
                     break;
                 }
@@ -269,11 +271,16 @@ export class OtterDocumentManager {
         case this.STATE.READY:
             this.client_version += transforms.length;
             action.apply = transforms;
+            break;
+
         case this.STATE.BUFFERING:
             this.unapplied = this.unapplied.concat(transforms);
             action = this.resolveState;
+            break;
+
         case this.STATE.SENDING:
             this.unapplied = this.unapplied.concat(transforms);
+            break;
         }
         return action
     }
@@ -332,7 +339,7 @@ export class OtterBaseClient {
     }
     
     dispatchEvent(event_name, args) {
-        console.log("dispatching event: ", event_name, "\nwith args:", JSON.stringify(args))
+        console.log("dispatching event: `%s`\nwith args: %s", event_name, JSON.stringify(args))
         var handlers = this.event_handlers[event_name];
         if (handlers !== undefined && handlers instanceof Array) {
             for (const handler of handlers) {
@@ -410,21 +417,19 @@ export class OtterBaseClient {
         let action, action_err;
         switch (message.type) {
         case this.MSG_TYPE.SUBSCRIBE:
-            this.document_manager = new OtterDocumentManager(
-                1,
-                body.document.version,
-            );
-            this.dispatchEvent(this.EVENT_TYPE.SUBSCRIBE, [body]);
-            break
+            this.document_manager = new OtterDocumentManager(body.document.version);
+            this.dispatchEvent(this.EVENT_TYPE.SUBSCRIBE, body);
+            break;
 
         case this.MSG_TYPE.UNSUBSCRIBE:
-            this.document = null;
-            this.dispatchEvent(this.EVENT_TYPE.UNSUBSCRIBE, [body]);
-            break
+            this.document_manager = null;
+            this.dispatchEvent(this.EVENT_TYPE.UNSUBSCRIBE, body);
+            break;
 
         case this.MSG_TYPE.TRANSFORMS:
             let transforms = body.transforms;
             let validated = this.document_manager.validateTransforms(transforms);
+            console.log(validated)
             action = this.document_manager.receive(validated);
             action_err = this.doAction(action);
             if (action_err !== undefined) {
@@ -433,7 +438,7 @@ export class OtterBaseClient {
             break;
 
         case this.MSG_TYPE.CORRECTION:
-            action = this.document.correct(body.correction.version);
+            action = this.document_manager.correct(body.correction.version);
             action_err = this.doAction(action);
             if (action_err !== undefined) {
                 console.log("correction message error: ", err);
@@ -452,15 +457,15 @@ export class OtterBaseClient {
         }
 
         if (action.apply !== undefined) {
-            this.dispatchEvent(this.EVENT_TYPE.TRANSFORMS, {transforms: action.apply});
+            this.dispatchEvent(this.MSG_TYPE.TRANSFORMS, {transforms: action.apply});
         }
 
         // Maybe need to make a way to turn .apply/.send into json
         if (action.send !== undefined) {
             this.websocket.send(JSON.stringify({
-                type: "transform",
+                type: "transforms",
                 body: {
-                    "transform": {
+                    "transforms": {
                         version: action.send.version,
                         delete: action.send.delete,
                         insert: action.send.insert.str(),
