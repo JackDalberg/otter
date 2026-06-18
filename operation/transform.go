@@ -24,7 +24,6 @@ func ApplyTransform(content []rune, t Transform) ([]rune, error) {
 	if t.Position > len(content) {
 		return content, ErrOutOfBounds
 	}
-	// TODO: Think about whether to allow OOB deletions treated as tail deletions
 	if t.Position+t.Delete > len(content) {
 		return content, ErrOutOfBounds
 	}

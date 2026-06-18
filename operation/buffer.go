@@ -77,7 +77,7 @@ func (b *Buffer) PushTransform(clientTransform Transform) (Transform, error) {
 // Returns false, nil when there is no error and there were no changes
 // to be applied.
 func (b *Buffer) ApplyBuffered(content []rune) (ok bool, err error) {
-	applyCount := 0
+	applyCount := len(b.unapplied)
 
 	for _, transform := range b.unapplied {
 		content, err = ApplyTransform(content, transform)

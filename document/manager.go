@@ -1,6 +1,7 @@
 package document
 
 import (
+	"errors"
 	"log"
 	"otter/broker"
 	"otter/operation"
@@ -15,6 +16,7 @@ type Manager struct {
 	TransformsOut chan<- broker.TransformsResponse
 	SubscribeIn   <-chan broker.SubscribeRequest
 	SubscribeOut  chan<- broker.SubscribeResponse
+	CorrectionOut chan<- broker.CorrectionResponse
 }
 
 func NewManager(document []rune, broker broker.Broker) *Manager {
@@ -26,12 +28,14 @@ func NewManager(document []rune, broker broker.Broker) *Manager {
 		TransformsOut: broker.TransformsOut,
 		SubscribeIn:   broker.SubscribeIn,
 		SubscribeOut:  broker.SubscribeOut,
+		CorrectionOut: broker.CorrectionOut,
 	}
+	go m.run()
 	return m
 }
 
 // Must be run in a go routine
-func (m *Manager) Run() {
+func (m *Manager) run() {
 	applyTimer := time.NewTicker(300 * time.Millisecond)
 	tryShutdownTimer := time.NewTicker(5 * time.Minute)
 
@@ -42,51 +46,28 @@ func (m *Manager) Run() {
 	}()
 
 	var err error
-RunLoop:
 	for {
 		select {
 		case subreq, ok := <-m.SubscribeIn:
-			_ = m.handleSubscriber(subreq)
 			if !ok {
 				_ = err
-				break RunLoop
+				return
 			}
-			// case treq, ok := <-m.TransformIn:
-			// 	if !ok {
-			// 		log.Println("document.manager transform channel closed, shutting down")
-			// 		break RunLoop
-			// 	}
-			// 	err := m.handleTransform(treq)
-			// 	if err != nil {
-			// 		log.Println("document.manager error handling transform request:", err)
-			// 		break RunLoop
-			// 	}
+			err = m.handleSubscriber(subreq)
 
-			// case <-applyTimer.C:
-			// 	_, err = m.buffer.ApplyBuffered(m.content)
-			// 	if err != nil {
-			// 		log.Println("document.manager error applying buffered transforms: ", err)
-			// 		break RunLoop
-			// 	}
-
-			// case <-tryShutdownTimer.C:
-			// 	if len(m.clients) == 0 {
-			// 		log.Println("document.manager shutting down due to inactivity")
-			// 		break RunLoop
-			// 	}
+		case treq, ok := <-m.TransformIn:
+			if !ok {
+				log.Println("document.manager transform channel closed, shutting down")
+				return
+			}
+			log.Printf("got a transform request from client %+v\n", treq)
+			err = m.handleTransform(treq)
+			if err != nil {
+				panic(err)
+			}
 		}
 	}
 }
-
-// func (m *Manager) handleSubscribe(request subscribeRequest) error {
-// 	clientChan := make(chan operation.Transform, 1)
-// 	client := subscriber{
-// 		sendTransformChan:    m.TransformChan,
-// 		receiveTransformChan: clientChan,
-// 	}
-// 	m.clients = append(m.clients, client)
-// 	return nil
-// }
 
 func (m *Manager) handleTransform(req broker.TransformsRequest) error {
 	sending, err := m.buffer.PushTransform(req.Transform)
@@ -100,21 +81,17 @@ func (m *Manager) handleTransform(req broker.TransformsRequest) error {
 	select {
 	case m.TransformsOut <- resp:
 	default:
-		log.Println("Unable to send transform to broker from manager")
+		return errors.New("unable to send transform to broker from manager")
 	}
-	// for _, client := range m.clients {
-	// 	if client == request.client {
-	// 		continue
-	// 	}
-	// 	go func() {
-	// 		select {
-	// 		case client.sendTransformChan <- sending:
-	// 		case <-time.After(500 * time.Millisecond):
-	// 			log.Println("document.manager kicking client for taking too long to respond")
-	// 			m.removeClient(client)
-	// 		}
-	// 	}()
-	// }
+	correction := broker.CorrectionResponse{
+		Sender:  req.Sender,
+		Version: m.buffer.Version(),
+	}
+	select {
+	case m.CorrectionOut <- correction:
+	default:
+		return errors.New("unable to send correction to broker from manager")
+	}
 	return nil
 }
 
@@ -122,12 +99,12 @@ func (m *Manager) handleSubscriber(req broker.SubscribeRequest) error {
 	select {
 	case m.SubscribeOut <- broker.SubscribeResponse{
 		Sender:   req.Sender,
-		Document: []rune("document from the server that is entirely generated from the server"),
+		Document: m.content,
 		Version:  1,
 	}:
 		log.Println("handled subscriber")
 	default:
-		log.Println("failed to handle subscriber")
+		return errors.New("failed to handle subscriber")
 	}
 	return nil
 }

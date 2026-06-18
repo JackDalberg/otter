@@ -25,9 +25,9 @@ type Broker struct {
 }
 
 type Client interface {
-	WriteJSON(any) error
+	WriteJSON(data any) error
 	// Returns true when the client is the same (impl specific)
-	Is(Client) bool
+	Is(other Client) bool
 }
 
 type WebsocketClient struct {
@@ -47,7 +47,7 @@ func (w *WebsocketClient) Is(other Client) bool {
 }
 
 func New() *Broker {
-	return &Broker{
+	b := &Broker{
 		TransformIn:   make(chan TransformsRequest, 1),
 		TransformsOut: make(chan TransformsResponse, 1),
 
@@ -56,18 +56,21 @@ func New() *Broker {
 
 		CorrectionOut: make(chan CorrectionResponse, 1),
 	}
+	go b.run()
+	return b
 }
 
 // TODO: Handle failure adding client.
-func (b *Broker) AddClient(c *websocket.Conn) {
-	b.clients = append(b.clients, &WebsocketClient{Conn: c})
+func (b *Broker) AddClient(c Client) {
+	b.clients = append(b.clients, c)
 }
 
 // Must be run in its own goroutine.
-func (b *Broker) Run() {
+func (b *Broker) run() {
 	for {
 		select {
 		case tresp, ok := <-b.TransformsOut:
+			log.Printf("Sending transforms to client %+v\n", tresp)
 			if !ok {
 				log.Fatalf("broker.TransformsOut closed unexpectedly")
 			}
@@ -83,6 +86,16 @@ func (b *Broker) Run() {
 			err := b.sendSubscription(subresp)
 			if err != nil {
 				log.Fatalf("error sending subscription to client: %v", err)
+			}
+
+		case corresp, ok := <-b.CorrectionOut:
+			log.Printf("sending correction to client %+v\n", corresp)
+			if !ok {
+				panic("correction chan unexpectedly closed")
+			}
+			err := b.sendCorrection(corresp)
+			if err != nil {
+				panic(err)
 			}
 		}
 	}
@@ -127,6 +140,22 @@ func (b *Broker) sendSubscription(resp SubscribeResponse) error {
 			Body: subResponse{
 				Document: string(resp.Document),
 				Version:  resp.Version,
+			},
+		},
+	)
+	return nil
+}
+
+type correction struct {
+	Version int `json:"version"`
+}
+
+func (b *Broker) sendCorrection(resp CorrectionResponse) error {
+	resp.Sender.WriteJSON(
+		Message[correction]{
+			Type: Correction,
+			Body: correction{
+				Version: resp.Version,
 			},
 		},
 	)

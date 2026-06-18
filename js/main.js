@@ -6,9 +6,10 @@ window.addEventListener("load", () => {
     otac.connect("ws://" + window.location.host + window.location.pathname + "room/ws");
     otac.base_client.handle("connect", () =>
         otac.base_client.websocket.send(JSON.stringify({
-        type: "subscribe",
-        body: {},
-    })));
+            type: "subscribe",
+            body: {},
+        }))
+    );
     // setTimeout(() => {
     //     let helloTransform = new OtterTransform(0, 0, "hello ");
     //     otac.base_client.dispatchEvent(otac.base_client.MSG_TYPE.TRANSFORMS,

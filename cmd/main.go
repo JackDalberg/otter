@@ -46,17 +46,16 @@ var globalBroker *broker.Broker
 var globalManager *document.Manager
 
 func startCmd(stdout, stderr io.Writer) (code int) {
-	fmt.Fprint(stdout, "otter starting up... but not really yet\n")
+	address := "localhost:8090"
+	fmt.Fprintf(stdout, "otter starting up at %s\n", address)
 
 	globalBroker = broker.New()
-	go globalBroker.Run()
-	globalManager = document.NewManager([]rune(""), *globalBroker)
-	go globalManager.Run()
+	globalManager = document.NewManager([]rune("Document from cmd/main.go"), *globalBroker)
 
 	mux := http.DefaultServeMux
 	mux.HandleFunc("/{roomId}/ws", upgradeHandler)
 	mux.Handle("/", http.FileServer(http.Dir("./js")))
-	http.ListenAndServe("localhost:8090", mux)
+	http.ListenAndServe(address, mux)
 
 	return 0
 }
@@ -67,8 +66,8 @@ var upgrader = &websocket.Upgrader{
 }
 
 type message struct {
-	Type string          `json:"type"`
-	Body json.RawMessage `json:"body"`
+	Type broker.MessageType `json:"type"`
+	Body json.RawMessage    `json:"body"`
 }
 
 func upgradeHandler(w http.ResponseWriter, r *http.Request) {
@@ -79,51 +78,39 @@ func upgradeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	globalBroker.AddClient(ws)
-	// go func() {
-	// 	time.Sleep(2 * time.Second)
-	// 	ws.WriteJSON(struct {
-	// 		Type string `json:"type"`
-	// 		Body any    `json:"body"`
-	// 	}{
-	// 		Type: "transforms",
-	// 		Body: struct {
-	// 			Transforms []operation.Transform `json:"transforms"`
-	// 		}{
-	// 			Transforms: []operation.Transform{
-	// 				{Insert: "from server ", Version: 2},
-	// 			},
-	// 		},
-	// 	})
-	// }()
+	// Reads and dispatches client messages
+	msgCount := 1
+	client := &broker.WebsocketClient{Conn: ws}
+	globalBroker.AddClient(client)
 	for {
+		log.Printf("Message %d:\n", msgCount)
 		var msg message
 		err := ws.ReadJSON(&msg)
 		if err != nil {
 			log.Println(err)
 			return
 		}
-		log.Printf("%#v\n", msg)
+		log.Printf("Main: %+v\n", msg)
 
 		switch msg.Type {
-		case "transform":
+		case broker.Transforms:
+			var req = struct {
+				Transform operation.Transform `json:"transform"`
+			}{}
+			json.Unmarshal(msg.Body, &req)
 			globalBroker.TransformIn <- broker.TransformsRequest{
-				Sender: &broker.WebsocketClient{Conn: ws},
-				Transform: operation.Transform{
-					Position: 0,
-					Delete:   0,
-					Insert:   "From broker ",
-					Version:  2,
-				},
+				Sender:    client,
+				Transform: req.Transform,
 			}
 
-		case "subscribe":
+		case broker.Subscribe:
 			globalBroker.SubscribeIn <- broker.SubscribeRequest{
-				Sender: &broker.WebsocketClient{Conn: ws},
+				Sender: client,
 			}
 
 		case "unsubscribe":
 
 		}
+		msgCount++
 	}
 }
