@@ -72,9 +72,9 @@ class OtterAction {
 
 export class OtterDocumentManager {
     STATE = Object.freeze({
-        READY: 1,
-        BUFFERING: 2,
-        SENDING: 3,
+        READY: "ready",
+        BUFFERING: "buffering",
+        SENDING: "sending",
     });
     cur_state = this.STATE.READY;
 

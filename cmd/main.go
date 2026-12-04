@@ -61,8 +61,8 @@ func startCmd(stdout, stderr io.Writer) (code int) {
 }
 
 var upgrader = &websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 1024,
+	ReadBufferSize:  4 * 1024,
+	WriteBufferSize: 4 * 1024,
 }
 
 type message struct {

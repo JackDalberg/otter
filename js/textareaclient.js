@@ -4,7 +4,7 @@ export class OtterTextareaClient {
     base_client;
 
     // True content after being diffed to textarea.value.
-    diffed_content;
+    true_content;
     // Visible, possibly outdated content. (future content not outdated?)
     textarea;
     textarea_disabled = true;
@@ -14,15 +14,15 @@ export class OtterTextareaClient {
     constructor(textarea_id) {
         this.base_client = new OtterBaseClient();
         this.textarea = document.getElementById(textarea_id);
-        this.diffed_content = new OtterStr(this.textarea.value);
+        this.true_content = new OtterStr(this.textarea.value);
 
         this.textarea.addEventListener("input", (body) => {
-            this.triggerDiff();
+            this.diff();
             console.log("input recieved:", JSON.stringify(body));
         });
 
         this.base_client.handle("subscribe", (body) => {
-            this.diffed_content = new OtterStr(body.document);
+            this.true_content = new OtterStr(body.document);
             this.textarea.value = body.document;
 
             this.ready = true;
@@ -52,42 +52,82 @@ export class OtterTextareaClient {
             cursor_end += transform.length();
         }
 
-        this.server_content = this.base_client.applyTransform(content, transform);
-        this.textarea.value = this.server_content.str();
+        this.true_content = this.base_client.applyTransform(content, transform);
+        this.textarea.value = this.true_content.str();
 
         this.textarea.selectionStart = cursor_pos;
         this.textarea.selectionEnd = cursor_end;
     }
+//
+//    // Will extract and send a singular transform. If no change, nothing happens.
+//    triggerDiff() {
+//        let old_runes = this.diffed_content.codepoints();
+//        let new_val = new OtterStr(this.textarea.value);
+//        let new_runes = new_val.codepoints();
+//
+//        if (old_runes === new_runes) {
+//            return;
+//        }
+//        this.diffed_content = new_val;
+//
+//        let start = 0;
+//        for (; old_runes[start] === new_runes[start];) {
+//            start++;
+//        }
+//
+//        let end = 0;
+//        const olen = old_runes.length;
+//        const nlen = new_runes.length;
+//        for (; old_runes[olen - 1 - end] === new_runes[nlen - 1 - end];) {
+//            end++;
+//        }
+//
+//        let transform = new OtterTransform(
+//            start,
+//            (olen - end) - start,
+//            new_runes.slice(start, nlen - end),
+//            0, //unknown version from my pov
+//        );
+//
+//        this.base_client.sendTransform(transform);
+//    }
 
-    // Will extract and send a singular transform. If no change, nothing happens.
-    triggerDiff() {
-        let old_runes = this.diffed_content.codepoints();
-        let new_val = new OtterStr(this.textarea.value);
-        let new_runes = new_val.codepoints();
+    diff() {
+        let from_runes = this.true_content.codepoints();
+        let textarea_content = new OtterStr(this.textarea.value);
+        let to_runes = textarea_content.codepoints();
 
-        if (old_runes === new_runes) {
+        // No diff, early return
+        if (from_runes === to_runes) {
             return;
         }
-        this.diffed_content = new_val;
 
+        let from_len = from_runes.length;
+        let to_len = to_runes.length;
+
+        // First 'start' codepoints are the same
         let start = 0;
-        for (; old_runes[start] === new_runes[start];) {
-            start++;
+        while (from_runes[start] === to_runes[start]) {
+            start += 1;
         }
 
+        // Last 'end' codepoints are the same
         let end = 0;
-        const olen = old_runes.length;
-        const nlen = new_runes.length;
-        for (; old_runes[olen - 1 - end] === new_runes[nlen - 1 - end];) {
-            end++;
+        while (from_runes[from_len - 1 - end] == to_runes[to_len - 1 - end]) {
+            end += 1;
         }
+
+        let delete_num = (from_len - end) - start;
+        let insert = to_runes.slice(start, to_len - end);
 
         let transform = new OtterTransform(
             start,
-            olen - (end + start),
-            new_runes.slice(start, nlen - end),
+            delete_num,
+            insert,
+            0, // we dont know the version from just diffing
         );
 
+        this.true_content = textarea_content;
         this.base_client.sendTransform(transform);
     }
 
