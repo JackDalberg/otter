@@ -1,4 +1,4 @@
-package broker
+package otter
 
 import (
 	"log"
@@ -24,28 +24,6 @@ type Broker struct {
 	CorrectionOut chan CorrectionResponse
 }
 
-type Client interface {
-	WriteJSON(data any) error
-	// Returns true when the client is the same (impl specific)
-	Is(other Client) bool
-}
-
-type WebsocketClient struct {
-	Conn *websocket.Conn
-}
-
-func (w *WebsocketClient) WriteJSON(data any) error {
-	return w.Conn.WriteJSON(data)
-}
-
-func (w *WebsocketClient) Is(other Client) bool {
-	otherWS, ok := other.(*WebsocketClient)
-	if !ok {
-		return false
-	}
-	return otherWS.Conn == w.Conn
-}
-
 func New() *Broker {
 	b := &Broker{
 		TransformIn:   make(chan TransformsRequest, 1),
@@ -60,7 +38,6 @@ func New() *Broker {
 	return b
 }
 
-// TODO: Handle failure adding client.
 func (b *Broker) AddClient(c Client) {
 	b.clients = append(b.clients, c)
 }
