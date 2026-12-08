@@ -66,32 +66,42 @@ func Compose(first, second Operation) (Operation, bool) {
 
 // TODO(jack): Not correct, just a stub right now.
 func TransformPair(op, other Operation) (opAfterOther, otherAfterOp Operation) {
-	opRunes := []rune(op.Insert)
-	otherRunes := []rune(other.Insert)
-	opLen := len(opRunes)
-	otherLen := len(otherRunes)
+	// op replaces [op1, op2) with op.Insert.
+	op1, op2 := op.Position, op.Position+op.Delete
+	other1, other2 := other.Position, other.Position+other.Delete
 
-	switch {
-	case op.Position <= other.Position && op.Delete >= 0:
-		if op.Position+op.Delete <= other.Position {
-			other.Position += (opLen - op.Delete)
-		} else {
-			other.Position = op.Position + opLen
-			other.Delete -= min(other.Delete, (op.Position+op.Delete)-other.Position)
-		}
-
-	case op.Position < other.Position+other.Delete:
-		offset := op.Position - other.Position
-		excess := max(0, other.Delete-offset)
-
-		// This would delete op.Insert, so over delete and add op.Insert
-		// to other.Insert
-		if excess > op.Delete {
-			other.Delete += (opLen - op.Delete)
-			other.Insert = string(append(otherRunes, opRunes[otherLen:]...))
-		} else {
-			other.Delete = offset
-		}
+	// Only consider when op starts earlier in document than other.
+	// Use delete len and then ID as tie braker.
+	if other1 < op1 || (other1 == op1 && other2 > op2) || (other1 == op1 && other2 == op2 && other.ID < op.ID) {
+		otherAfterOp, opAfterOther = TransformPair(other, op)
+		return opAfterOther, otherAfterOp
 	}
-	return other, Operation{}
+
+	opLen := len([]rune(op.Insert))
+	otherLen := len([]rune(other.Insert))
+
+	opAfterOther = op
+	otherAfterOp = other
+	switch {
+	// op happens completely before other.
+	case op2 <= other1:
+		otherAfterOp.Position += opLen - op.Delete
+
+	// op and other overlap partially.
+	case other1 < op2 && op2 < other2:
+		opAfterOther.Delete = other1 - op1
+
+		otherAfterOp.Position = op1 + opLen
+		otherAfterOp.Delete = other2 - op2
+
+	// op contains other completely.
+	case op1 <= other1 && other2 <= op2:
+		opAfterOther.Delete += otherLen - other.Delete
+		opAfterOther.Insert += other.Insert
+
+		otherAfterOp.Position = op1 + opLen
+		otherAfterOp.Delete = 0
+	}
+
+	return opAfterOther, otherAfterOp
 }

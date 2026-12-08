@@ -1,11 +1,13 @@
 package otter
 
+import "encoding/json"
+
 type MessageType string
 
 const (
 	MessageSubscribe   MessageType = "subscribe"
 	MessageUnsubscribe MessageType = "unsubscribe"
-	MessageOperations  MessageType = "operations"
+	MessageOperation   MessageType = "operation"
 	MessageAck         MessageType = "ack"
 	// If client gets too far out of date.
 	MessageSnapshot MessageType = "snapshot"
@@ -13,7 +15,21 @@ const (
 )
 
 type Message[T any] struct {
-	Type          MessageType `json:"type"`
-	ServerVersion uint64      `json:"server_version"`
-	Body          T           `json:"body"`
+	Type MessageType `json:"type"`
+	Body T           `json:"body"`
+}
+
+type IncomingMessage struct {
+	Type MessageType     `json:"type"`
+	Body json.RawMessage `json:"body"`
+}
+
+type SnapshotPayload struct {
+	ClientID ClientID `json:"client_id"`
+	Content  string   `json:"content"`
+	Version  uint64   `json:"version"`
+}
+
+type ErrorPayload struct {
+	Message string `json:"message"`
 }

@@ -1,32 +1,135 @@
 package otter
 
-import "github.com/gorilla/websocket"
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"sync"
+
+	"github.com/gorilla/websocket"
+)
 
 type ClientID uint64
 
-type Client interface {
-	WriteJSON(data any) error
-	ID() ClientID
-	SetID(id ClientID)
+type WSHandler struct {
+	server   *Server
+	upgrader websocket.Upgrader
 }
 
-type WebsocketClient struct {
-	conn *websocket.Conn
-	id   ClientID
+func NewWSHandler(server *Server) *WSHandler {
+	return &WSHandler{
+		server: server,
+	}
 }
 
-func NewWebsocketClient(conn *websocket.Conn) *WebsocketClient {
-	return &WebsocketClient{conn: conn}
+func (ws *WSHandler) ServeWS(w http.ResponseWriter, r *http.Request) {
+	conn, err := ws.upgrader.Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+
+	sub, err := ws.server.Subscribe(r.Context())
+	if err != nil {
+		conn.WriteJSON(Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: err.Error()}})
+		return
+	}
+	defer ws.server.Unsubscribe(context.Background(), sub.ClientID)
+
+	err = conn.WriteJSON(Message[SnapshotPayload]{
+		Type: MessageSnapshot,
+		Body: SnapshotPayload{
+			ClientID: sub.ClientID,
+			Content:  string(sub.Content),
+			Version:  sub.Version,
+		},
+	})
+	if err != nil {
+		return
+	}
+
+	connCtx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+
+	context.AfterFunc(connCtx, func() { _ = conn.Close() })
+
+	outCh := make(chan any, 64)
+	var wg sync.WaitGroup
+	wg.Go(func() { ws.writeLoop(connCtx, conn, sub.Ops, outCh, cancel) })
+
+	ws.readLoop(connCtx, conn, sub.ClientID, outCh)
+	cancel()
+	wg.Wait()
 }
 
-func (w *WebsocketClient) WriteJSON(data any) error {
-	return w.conn.WriteJSON(data)
+func (ws *WSHandler) writeLoop(ctx context.Context, conn *websocket.Conn, ops <-chan CommittedOperation, outCh chan any, cancel context.CancelFunc) {
+	defer cancel()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case msg := <-outCh:
+			err := conn.WriteJSON(msg)
+			if err != nil {
+				return
+			}
+		case op, ok := <-ops:
+			if !ok {
+				return
+			}
+			err := conn.WriteJSON(Message[CommittedOperation]{Type: MessageOperation, Body: op})
+			if err != nil {
+				return
+			}
+		}
+	}
 }
 
-func (w *WebsocketClient) ID() ClientID {
-	return w.id
+func (ws *WSHandler) readLoop(ctx context.Context, conn *websocket.Conn, id ClientID, outCh chan any) {
+	for {
+		incoming := IncomingMessage{}
+		err := conn.ReadJSON(&incoming)
+		if err != nil {
+			return
+		}
+		switch incoming.Type {
+		case MessageOperation:
+			op := Operation{}
+			err := json.Unmarshal(incoming.Body, &op)
+			if err != nil {
+				msg := Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: err.Error()}}
+				if !sendOut(ctx, outCh, msg) {
+					return
+				}
+				continue
+			}
+			op.ID = id
+			committed, err := ws.server.Submit(ctx, op)
+			if err != nil {
+				msg := Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: err.Error()}}
+				if !sendOut(ctx, outCh, msg) {
+					return
+				}
+				continue
+			}
+			msg := Message[CommittedOperation]{Type: MessageAck, Body: committed}
+			if !sendOut(ctx, outCh, msg) {
+				return
+			}
+		default:
+			msg := Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: "unknown message type"}}
+			if !sendOut(ctx, outCh, msg) {
+				return
+			}
+		}
+	}
 }
 
-func (w *WebsocketClient) SetID(id ClientID) {
-	w.id = id
+func sendOut(ctx context.Context, outCh chan any, msg any) bool {
+	select {
+	case outCh <- msg:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }

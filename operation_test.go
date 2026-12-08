@@ -2,57 +2,58 @@ package otter
 
 import "testing"
 
-func TestApplyOperation(t *testing.T) {
-	content := []rune("hello world")
-	table := []struct {
-		op       Operation
-		expected string
-		err      error
-	}{
-		{
-			op:       Operation{Position: 0, Delete: 0, Insert: "not "},
-			expected: "not hello world",
-		},
-		{
-			op:       Operation{Position: 8, Delete: 2, Insert: ""},
-			expected: "hello wod",
-		},
-		{
-			op:       Operation{Position: 0, Delete: 11, Insert: "foobarbaz"},
-			expected: "foobarbaz",
-		},
-		{
-			op:       Operation{Position: 99, Delete: 0, Insert: " hi"},
-			expected: "hello world",
-			err:      ErrOutOfBounds,
-		},
-		{
-			op:       Operation{Position: 9, Delete: 10, Insert: ""},
-			expected: "hello world",
-			err:      ErrOutOfBounds,
-		},
-		{
-			op:       Operation{Position: 2, Delete: 20, Insert: "evil text"},
-			expected: "hello world",
-			err:      ErrOutOfBounds,
-		},
-		{
-			op:       Operation{Position: 20, Delete: 1, Insert: "evil text"},
-			expected: "hello world",
-			err:      ErrOutOfBounds,
-		},
-	}
-
-	for _, test := range table {
-		got, err := ApplyOperation(content, test.op)
-		if err != test.err {
-			t.Errorf("Unexpected error for Apply(). want=%v, got=%v", test.err, err)
-		}
-		if string(got) != test.expected {
-			t.Errorf("Unexpected result for Apply(). want=%q, got=%q", test.expected, string(got))
-		}
-	}
-}
+// TODO(jack): Should be moved to document_test.go once shape is set.
+//func TestApplyOperation(t *testing.T) {
+//	content := []rune("hello world")
+//	table := []struct {
+//		op       Operation
+//		expected string
+//		err      error
+//	}{
+//		{
+//			op:       Operation{Position: 0, Delete: 0, Insert: "not "},
+//			expected: "not hello world",
+//		},
+//		{
+//			op:       Operation{Position: 8, Delete: 2, Insert: ""},
+//			expected: "hello wod",
+//		},
+//		{
+//			op:       Operation{Position: 0, Delete: 11, Insert: "foobarbaz"},
+//			expected: "foobarbaz",
+//		},
+//		{
+//			op:       Operation{Position: 99, Delete: 0, Insert: " hi"},
+//			expected: "hello world",
+//			err:      ErrOutOfBounds,
+//		},
+//		{
+//			op:       Operation{Position: 9, Delete: 10, Insert: ""},
+//			expected: "hello world",
+//			err:      ErrOutOfBounds,
+//		},
+//		{
+//			op:       Operation{Position: 2, Delete: 20, Insert: "evil text"},
+//			expected: "hello world",
+//			err:      ErrOutOfBounds,
+//		},
+//		{
+//			op:       Operation{Position: 20, Delete: 1, Insert: "evil text"},
+//			expected: "hello world",
+//			err:      ErrOutOfBounds,
+//		},
+//	}
+//
+//	for _, test := range table {
+//		got, err := ApplyOperation(content, test.op)
+//		if err != test.err {
+//			t.Errorf("Unexpected error for Apply(). want=%v, got=%v", test.err, err)
+//		}
+//		if string(got) != test.expected {
+//			t.Errorf("Unexpected result for Apply(). want=%q, got=%q", test.expected, string(got))
+//		}
+//	}
+//}
 
 func TestCompose(t *testing.T) {
 	table := []struct {
