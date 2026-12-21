@@ -27,13 +27,19 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	doc := otter.NewDocument([]rune("Hello from otter!"))
-	server := otter.NewServer(doc)
-	go server.Run(ctx)
+	server := otter.NewServer(ctx)
+	server.NewRoom("first", "", doc)
 
-	wsh := otter.NewWSHandler(server)
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /ws", wsh.ServeWS)
-	mux.Handle("/", http.FileServer(http.Dir("./js")))
+	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./js/index.html")
+	})
+	mux.HandleFunc("GET /rooms/{roomName}", func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./js/room.html")
+	})
+	mux.HandleFunc("POST /rooms", server.HandleCreateRoom)
+	mux.HandleFunc("GET /ws/{roomName}", server.HandleRoomSub)
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./js"))))
 
 	httpServer := http.Server{Addr: ":8090", Handler: mux}
 	log.Printf("Starting document server on localhost:8090")

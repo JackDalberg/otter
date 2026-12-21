@@ -3,6 +3,7 @@ package otter
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"net/http"
 	"sync"
 
@@ -12,29 +13,31 @@ import (
 type ClientID uint64
 
 type WSHandler struct {
-	server   *Server
+	room     *Room
 	upgrader websocket.Upgrader
 }
 
-func NewWSHandler(server *Server) *WSHandler {
+func NewWSHandler(room *Room) *WSHandler {
 	return &WSHandler{
-		server: server,
+		room: room,
 	}
 }
 
 func (ws *WSHandler) ServeWS(w http.ResponseWriter, r *http.Request) {
 	conn, err := ws.upgrader.Upgrade(w, r, nil)
 	if err != nil {
+		log.Print(err)
 		return
 	}
 	defer conn.Close()
 
-	sub, err := ws.server.Subscribe(r.Context())
+	sub, err := ws.room.Subscribe(r.Context())
 	if err != nil {
+		log.Print(err)
 		conn.WriteJSON(Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: err.Error()}})
 		return
 	}
-	defer ws.server.Unsubscribe(context.Background(), sub.ClientID)
+	defer ws.room.Unsubscribe(context.Background(), sub.ClientID)
 
 	err = conn.WriteJSON(Message[SnapshotPayload]{
 		Type: MessageSnapshot,
@@ -45,6 +48,7 @@ func (ws *WSHandler) ServeWS(w http.ResponseWriter, r *http.Request) {
 		},
 	})
 	if err != nil {
+		log.Print(err)
 		return
 	}
 
@@ -104,7 +108,7 @@ func (ws *WSHandler) readLoop(ctx context.Context, conn *websocket.Conn, id Clie
 				continue
 			}
 			op.ID = id
-			committed, err := ws.server.Submit(ctx, op)
+			committed, err := ws.room.Submit(ctx, op)
 			if err != nil {
 				msg := Message[ErrorPayload]{Type: MessageError, Body: ErrorPayload{Message: err.Error()}}
 				if !sendOut(ctx, outCh, msg) {
