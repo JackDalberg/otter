@@ -3,7 +3,9 @@ package otter
 import (
 	"context"
 	"errors"
+	"io"
 	"log"
+	"os/exec"
 )
 
 var ErrRoomClosed = errors.New("room closed")
@@ -61,6 +63,12 @@ type Room struct {
 
 	done              chan struct{}
 	subscriberBufSize int
+
+	// Bash cmd runner.
+	bash  *exec.Cmd
+	shIn  io.WriteCloser
+	shOut io.ReadCloser
+	shErr io.ReadCloser
 }
 
 func NewRoom(document *Document) *Room {
@@ -80,6 +88,28 @@ func NewRoom(document *Document) *Room {
 }
 
 func (r *Room) Run(ctx context.Context) {
+	bash := exec.CommandContext(ctx, "bash")
+	shIn, err := bash.StdinPipe()
+	if err != nil {
+		panic("error setting up bash: " + err.Error())
+	}
+	shOut, err := bash.StdoutPipe()
+	if err != nil {
+		panic("error setting up bash: " + err.Error())
+	}
+	shErr, err := bash.StderrPipe()
+	if err != nil {
+		panic("error setting up bash: " + err.Error())
+	}
+	r.bash = bash
+	r.shIn = shIn
+	r.shOut = shOut
+	r.shErr = shErr
+	err = bash.Start()
+	if err != nil {
+		panic("error setting up bash: " + err.Error())
+	}
+
 	defer r.shutdown()
 	for {
 		select {
@@ -224,6 +254,9 @@ func (r *Room) broadcast(op CommittedOperation) {
 }
 
 func (r *Room) shutdown() {
+	if r.bash != nil {
+		r.bash.Cancel()
+	}
 	close(r.done)
 	for _, ch := range r.subscribers {
 		close(ch)

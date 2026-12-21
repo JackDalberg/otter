@@ -67,7 +67,7 @@ export class OtterHighlightClient extends OtterTextareaClient {
         
     highlight(text) {
         const pad = text.endsWith("\n") ? " " : "";
-        this.code.innerHTML = hljs.highlightAuto(text).value + pad;
+        this.code.innerHTML = hljs.highlight(text, {language: "bash"}).value + pad;
     }
 
     syncScroll() {
