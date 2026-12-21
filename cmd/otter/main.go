@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -9,7 +10,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"otter"
+	"github.com/JackDalberg/otter"
 
 	"github.com/gorilla/websocket"
 )
@@ -29,10 +30,14 @@ func main() {
 	defer cancel()
 	server := otter.NewServer(ctx)
 
+	jsFS, err := fs.Sub(otter.WebFS, "js")
+	if err != nil {
+		panic(err)
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./js"))))
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(jsFS)))
 	mux.HandleFunc("GET /rooms/{roomName}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./js/room.html")
+		http.ServeFileFS(w, r, jsFS, "./js/room.html")
 	})
 	mux.HandleFunc("GET /ws/{roomName}", server.HandleRoomSub)
 	mux.HandleFunc("GET /auth", server.HandleAuth)
@@ -40,7 +45,7 @@ func main() {
 	// Authed routes for making rooms.
 	mux.HandleFunc("POST /rooms", server.RequireHost(server.HandleCreateRoom))
 	mux.HandleFunc("/{$}", server.RequireHost(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./js/index.html")
+		http.ServeFileFS(w, r, jsFS, "./js/index.html")
 	}))
 
 	addr := ":8090"

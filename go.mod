@@ -1,4 +1,4 @@
-module otter
+module github.com/JackDalberg/otter
 
 go 1.27.4
 
