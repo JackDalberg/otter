@@ -30,6 +30,9 @@ func Compose(first, second Operation) (Operation, bool) {
 	if second.Delete == 0 && second.Insert == "" {
 		return first, true
 	}
+	if second.Delete < 0 || first.Delete < 0 {
+		return first, false
+	}
 
 	firstRunes := []rune(first.Insert)
 	firstLen := len(firstRunes)
@@ -52,7 +55,7 @@ func Compose(first, second Operation) (Operation, bool) {
 		// 0 < offset < firstLen
 		offset := second.Position - first.Position
 
-		combined.Delete = first.Delete + max(0, second.Delete-firstLen)
+		combined.Delete = first.Delete + max(0, second.Delete-(firstLen-offset))
 		combined.Insert = string(firstRunes[:offset]) +
 			second.Insert +
 			string(firstRunes[offset+min(second.Delete, firstLen-offset):])

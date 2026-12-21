@@ -12,10 +12,11 @@ import (
 )
 
 type Server struct {
-	ctx        context.Context
+	ctx       context.Context
+	AuthToken string
+	// mu owns all fields under it
+	mu         sync.Mutex
 	prng       rand.Rand
-	AuthToken  string
-	roomsMu    sync.Mutex
 	rooms      map[string]*Room
 	passwords  map[string]string
 	wsHandlers map[string]*WSHandler
@@ -35,15 +36,23 @@ func NewServer(ctx context.Context) *Server {
 
 func (s *Server) HandleRoomSub(w http.ResponseWriter, r *http.Request) {
 	roomName := r.PathValue("roomName")
+	s.mu.Lock()
 	if _, ok := s.rooms[roomName]; !ok {
+		s.mu.Unlock()
 		return
 	}
+
 	password := r.URL.Query().Get("password")
 	if s.passwords[roomName] != password {
+		s.mu.Unlock()
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	s.wsHandlers[roomName].ServeWS(w, r)
+
+	wsh := s.wsHandlers[roomName]
+	s.mu.Unlock()
+
+	wsh.ServeWS(w, r)
 }
 
 func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
@@ -54,13 +63,17 @@ func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := s.rooms[name]; ok {
+	s.mu.Lock()
+	_, ok := s.rooms[name]
+	if ok {
+		s.mu.Unlock()
 		http.Error(w, "room already created", http.StatusConflict)
 		return
 	}
 
 	password := s.randStr()
 	s.newRoom(name, password, nil)
+	s.mu.Unlock()
 
 	target := "/rooms/" + url.PathEscape(name)
 	q := url.Values{}
@@ -102,11 +115,9 @@ func (s *Server) newRoom(name, password string, doc *Document) {
 		doc = NewDocument([]rune(""))
 	}
 	r := NewRoom(doc)
-	s.roomsMu.Lock()
 	s.rooms[name] = r
 	s.passwords[name] = password
 	s.wsHandlers[name] = NewWSHandler(r)
-	s.roomsMu.Unlock()
 	go r.Run(s.ctx)
 }
 

@@ -28,16 +28,23 @@ func NewDocument(content []rune) *Document {
 func (d *Document) Commit(op Operation) (CommittedOperation, error) {
 	// Transform op if wrong version.
 	// TODO(jack): Change this to OperationsSince(op.ClientVersion) if we ever prune history.
-	if op.ClientVersion < d.version {
-		for _, prev := range d.history[op.ClientVersion:] {
-			op, _ = TransformPair(op, prev.Operation)
-		}
+	if op.ClientVersion > d.version {
+		return CommittedOperation{}, ErrVersionSkipped
 	}
-
-	if op.Position > len(d.content) {
+	if op.Delete < 0 {
+		return CommittedOperation{}, ErrNegativeDelete
+	}
+	if op.Position < 0 {
 		return CommittedOperation{}, ErrOutOfBounds
 	}
-	if op.Position+op.Delete > len(d.content) {
+	for _, prev := range d.history[op.ClientVersion:] {
+		op, _ = TransformPair(op, prev.Operation)
+	}
+
+	if op.Position < 0 || op.Position > len(d.content) {
+		return CommittedOperation{}, ErrOutOfBounds
+	}
+	if op.Delete > len(d.content)-op.Position {
 		return CommittedOperation{}, ErrOutOfBounds
 	}
 
@@ -55,6 +62,7 @@ func (d *Document) Commit(op Operation) (CommittedOperation, error) {
 		Operation:     op,
 		ServerVersion: d.version,
 	}
+	d.history = append(d.history, cOp)
 	d.version += 1
 	return cOp, nil
 }
