@@ -2,14 +2,19 @@ package otter
 
 import (
 	"context"
+	"encoding/base64"
+	"math/rand"
 	"net/http"
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 )
 
 type Server struct {
 	ctx        context.Context
+	prng       rand.Rand
+	AuthToken  string
 	roomsMu    sync.Mutex
 	rooms      map[string]*Room
 	passwords  map[string]string
@@ -19,10 +24,12 @@ type Server struct {
 func NewServer(ctx context.Context) *Server {
 	s := &Server{
 		ctx:        ctx,
+		prng:       *rand.New(rand.NewSource(time.Now().Unix())),
 		rooms:      make(map[string]*Room),
 		passwords:  make(map[string]string),
 		wsHandlers: make(map[string]*WSHandler),
 	}
+	s.AuthToken = s.randStr()
 	return s
 }
 
@@ -41,7 +48,6 @@ func (s *Server) HandleRoomSub(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
 	name := r.FormValue("name")
-	password := r.FormValue("password")
 
 	if name == "" || strings.Contains(name, "/") {
 		http.Error(w, "invalid room name", http.StatusBadRequest)
@@ -53,7 +59,8 @@ func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.NewRoom(name, password, nil)
+	password := s.randStr()
+	s.newRoom(name, password, nil)
 
 	target := "/rooms/" + url.PathEscape(name)
 	q := url.Values{}
@@ -63,7 +70,34 @@ func (s *Server) HandleCreateRoom(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, target, http.StatusSeeOther)
 }
 
-func (s *Server) NewRoom(name, password string, doc *Document) {
+func (s *Server) HandleAuth(w http.ResponseWriter, r *http.Request) {
+	token := r.URL.Query().Get("token")
+	if token != s.AuthToken {
+		time.Sleep(15 * time.Second)
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name:     "auth-token",
+		Value:    s.AuthToken,
+		Path:     "/",
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+	})
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) RequireHost(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !s.isHost(r) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (s *Server) newRoom(name, password string, doc *Document) {
 	if doc == nil {
 		doc = NewDocument([]rune(""))
 	}
@@ -74,4 +108,28 @@ func (s *Server) NewRoom(name, password string, doc *Document) {
 	s.wsHandlers[name] = NewWSHandler(r)
 	s.roomsMu.Unlock()
 	go r.Run(s.ctx)
+}
+
+func (s *Server) isHost(r *http.Request) bool {
+	c, err := r.Cookie("auth-token")
+	if err != nil {
+		return false
+	}
+	if c.Value == s.AuthToken {
+		return true
+	}
+	time.Sleep(15 * time.Second)
+	return false
+}
+
+func (s *Server) randStr() string {
+	token := [32]byte{}
+	n, err := s.prng.Read(token[:])
+	if err != nil {
+		panic(err)
+	}
+	if n != 32 {
+		panic("error reading 32 random bytes")
+	}
+	return base64.RawURLEncoding.EncodeToString(token[:])
 }

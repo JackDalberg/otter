@@ -1,19 +1,14 @@
 <!DOCTYPE html>
 <html>
 <head>
-		<link rel="stylesheet" href="/static/vendor/github-dark.min.css" />
 		<link rel="stylesheet" href="/static/highlight.css" />
 </head>
 <body>
-		<div>
+		<div id="create-room">
 		<form method="POST" action="/rooms">
 				<label>
 				Room name:
-				<input type="text" name="name" required />
-				</label>
-				<label>
-				Password (optional):
-				<input type="password" name="password" />
+				<input type="text" name="name" autocomplete="off" spellcheck="false" required />
 				</label>
 				<button type="submit">Create room</button>
 		</form>

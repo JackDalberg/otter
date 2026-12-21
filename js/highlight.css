@@ -1,3 +1,13 @@
+:root {
+		--bg: rgb(52, 56, 65);
+		--surface: rgb(41, 44, 51);
+		--text: #e6edf3;
+}
+
+html { 
+		background: var(--bg);
+}
+
 html, body {
 		overscroll-behavior: none;
 }
@@ -6,7 +16,8 @@ html, body {
 		position: relative;
 		width: 60vw;
 		height: 80vh;
-		background: #232D30;
+		background: var(--surface);
+		box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
 }
 
 .otter-editor pre,
@@ -38,6 +49,74 @@ html, body {
 		overflow: auto;
 		background: transparent;
 		color: transparent;
-		caret-color: #e6edf3;
+		caret-color: var(--text);
 		resize: none;
 }
+
+.otter-editor textarea:focus {
+		outline: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+#create-room {
+		min-height: 100vh;
+		display: grid;
+		place-items: center;
+}
+
+#create-room form {
+		display: grid;
+		gap: 10px;
+		padding: 20px;
+		background: var(--surface);
+		color: var(--text);
+		border-radius: 8px;
+		box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+}
+
+#create-room input {
+		display: block;
+}
+
+.hljs { color: var(--text); }
+.hljs-keyword, .hljs-type { color: #ff7b72; }
+.hljs-string { color: #a5d6ff; }
+.hljs-comment { color: #8b949e; }
+.hljs-number, .hljs-literal { color: #79c0ff; }
+.hljs-title, .hljs-built_in { color: #d2a8ff; }
+
+#bg {
+		position: fixed;
+		inset: 0;
+		z-index: -1;
+		pointer-events: none;
+}
+
+#copy-link {
+		position: fixed;
+		right: 8px;
+		top: 8px;
+		padding: 6px 12px;
+		background: var(--surface);
+		color: var(--text);
+		cursor: pointer;
+		user-select: none;
+		transition: background 0.15s, border-color 0.15s;
+}
+
+#copy-link.copied {
+		background: #2f5e4e;
+		border-color: #4ade80;
+		color: #e6edf3;
+}
+
+//#bg-toggle {
+//		position: fixed;
+//		right: 16px;
+//		bottom: 16px;
+//		padding: 6px 12px;
+//		border: 1px solid rgba(255, 255, 255, 0.12);
+//		border-radius: 6px;
+//		background: var(--surface);
+//		color: var(--text);
+//		cursor: pointer;
+//}

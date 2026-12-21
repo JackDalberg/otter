@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -26,24 +27,36 @@ func main() {
 	//	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	doc := otter.NewDocument([]rune("Hello from otter!"))
 	server := otter.NewServer(ctx)
-	server.NewRoom("first", "", doc)
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("/{$}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, "./js/index.html")
-	})
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./js"))))
 	mux.HandleFunc("GET /rooms/{roomName}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, "./js/room.html")
 	})
-	mux.HandleFunc("POST /rooms", server.HandleCreateRoom)
 	mux.HandleFunc("GET /ws/{roomName}", server.HandleRoomSub)
-	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.Dir("./js"))))
+	mux.HandleFunc("GET /auth", server.HandleAuth)
 
-	httpServer := http.Server{Addr: ":8090", Handler: mux}
-	log.Printf("Starting document server on localhost:8090")
-	go httpServer.ListenAndServe()
+	// Authed routes for making rooms.
+	mux.HandleFunc("POST /rooms", server.RequireHost(server.HandleCreateRoom))
+	mux.HandleFunc("/{$}", server.RequireHost(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeFile(w, r, "./js/index.html")
+	}))
+
+	addr := ":8090"
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		log.Fatal(err)
+	}
+
+	host, port, _ := net.SplitHostPort(ln.Addr().String())
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "localhost"
+	}
+	log.Printf("Host UI: http://%s/auth?token=%s", net.JoinHostPort(host, port), server.AuthToken)
+
+	httpServer := http.Server{Handler: mux}
+	go httpServer.Serve(ln)
 
 	<-ctx.Done()
 	httpServer.Shutdown(context.Background())

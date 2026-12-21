@@ -1,11 +1,27 @@
 <!DOCTYPE html>
 <html>
 <head>
-		<link rel="stylesheet" href="/static/vendor/github-dark.min.css" />
 		<link rel="stylesheet" href="/static/highlight.css" />
 		<script type="module" src="/static/main.js"></script>
 </head>
 <body>
 		<div id="editor"></div>
+		<div id="copy-link"></div>
 </body>
+<script>
+		const copy_button = document.getElementById("copy-link");
+		copy_button.textContent = "Copy link";
+		let copy_timer = null;
+
+		copy_button.addEventListener("click", async () => {
+				await navigator.clipboard.writeText(window.location.href);
+				copy_button.classList.add("copied");
+				copy_button.textContent = "Copied!";
+				clearTimeout(copy_timer);
+				copy_timer = setTimeout(() => {
+						copy_button.classList.remove("copied");
+						copy_button.textContent = "Copy link";
+				}, 1000);
+		});
+</script>
 </html>
