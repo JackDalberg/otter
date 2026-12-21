@@ -48,7 +48,7 @@ func main() {
 		http.ServeFileFS(w, r, jsFS, "index.html")
 	}))
 
-	addr := ":8090"
+	addr := localIP() + ":8090"
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		log.Fatal(err)
@@ -65,6 +65,15 @@ func main() {
 
 	<-ctx.Done()
 	httpServer.Shutdown(context.Background())
+}
+
+func localIP() string {
+	conn, err := net.Dial("udp", "1.1.1.1:80")
+	if err != nil {
+		return ""
+	}
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).IP.String()
 }
 
 //const usageText = `usage: otter start
