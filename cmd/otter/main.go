@@ -37,7 +37,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(jsFS)))
 	mux.HandleFunc("GET /rooms/{roomName}", func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, jsFS, "./js/room.html")
+		http.ServeFileFS(w, r, jsFS, "room.html")
 	})
 	mux.HandleFunc("GET /ws/{roomName}", server.HandleRoomSub)
 	mux.HandleFunc("GET /auth", server.HandleAuth)
@@ -45,7 +45,7 @@ func main() {
 	// Authed routes for making rooms.
 	mux.HandleFunc("POST /rooms", server.RequireHost(server.HandleCreateRoom))
 	mux.HandleFunc("/{$}", server.RequireHost(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFileFS(w, r, jsFS, "./js/index.html")
+		http.ServeFileFS(w, r, jsFS, "index.html")
 	}))
 
 	addr := ":8090"
